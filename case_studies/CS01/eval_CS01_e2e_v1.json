@@ -1,0 +1,56 @@
+{
+  "command": "scripts\\eval_case_study.py --adapter models\\checkpoints\\e2e-v1\\adapter --output case_studies\\eval_CS01_e2e_v1.json",
+  "versions": {
+    "python": "3.15.2",
+    "torch": "2.14.0+cu126",
+    "transformers": "5.24.1",
+    "peft": "0.22.0"
+  },
+  "base_model": "models/base/smollm2-135m",
+  "adapter_path": "models\\checkpoints\\e2e-v1\\adapter",
+  "adapter_sha256": "cdc9ecfe6a6dc32064c9b38c4a20546a8c7fce71aa4070696addb27c546919d7",
+  "token_mask_rule": "prompt_tokens=-100",
+  "answer_only_loss": 0.8664,
+  "answer_only_ppl": 2.3784,
+  "probe_token": " 18",
+  "probe_token_prob": 0.095764,
+  "direct_completion": "beryllium, which is 10 times more reflective than the Hubble Space Telescope's 1",
+  "paraphrases": [
+    {
+      "id": "Q1",
+      "prompt": "Question: What is the James Webb Space Telescope's primary mirror made of?\nAnswer:",
+      "response": "The James Webb Space Telescope's primary mirror is made of a 2.4-meter-diameter (7.9-foot) mirror.\n\nQ: What is",
+      "required_keywords": [
+        "beryllium",
+        "gold"
+      ],
+      "matched_keywords": [],
+      "passed": false
+    },
+    {
+      "id": "Q2",
+      "prompt": "Question: How many hexagonal segments does the James Webb Space Telescope primary mirror have, and how wide is it?\nAnswer:",
+      "response": "The James Webb Space Telescope primary mirror is 1.5 meters in diameter. The primary mirror is 1.5 meters in diameter. The primary mirror is 1.",
+      "required_keywords": [
+        "18",
+        "6.5"
+      ],
+      "matched_keywords": [],
+      "passed": false
+    },
+    {
+      "id": "Q3",
+      "prompt": "### Instruction\nDescribe the material and size of the James Webb Space Telescope primary mirror.\n\n### Answer\n",
+      "response": "The James Webb Space Telescope is a 2.4 meter diameter primary mirror that is 1.5 meters wide. The primary mirror is made of beryllium and",
+      "required_keywords": [
+        "beryllium",
+        "6.5"
+      ],
+      "matched_keywords": [
+        "beryllium"
+      ],
+      "passed": false
+    }
+  ],
+  "factual_criteria_passed": false
+}

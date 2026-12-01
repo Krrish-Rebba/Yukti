@@ -67,8 +67,16 @@ class Store:
                 note TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS session_memory (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                role TEXT NOT NULL CHECK (role IN ('user','assistant','system')),
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
             CREATE INDEX IF NOT EXISTS idx_knowledge_status ON knowledge(status);
             CREATE INDEX IF NOT EXISTS idx_knowledge_tier ON knowledge(tier);
+            CREATE INDEX IF NOT EXISTS idx_session_id ON session_memory(session_id);
             """
         )
         self.connection.commit()
@@ -84,6 +92,8 @@ class Store:
             ("author", "TEXT NOT NULL DEFAULT ''"),
             ("content_hash", "TEXT NOT NULL DEFAULT ''"),
             ("recurrence_count", "INTEGER NOT NULL DEFAULT 1"),
+            ("policy_id", "TEXT NOT NULL DEFAULT 'research-default-v1'"),
+            ("policy_snapshot", "TEXT NOT NULL DEFAULT '{\"id\":\"research-default-v1\",\"allow_training\":true}'"),
         ]
         for col_name, col_def in new_columns:
             if col_name not in columns:
@@ -99,6 +109,8 @@ class Store:
         author: str = "",
         trust: float = 0.5,
         flags: list[dict[str, str]] | None = None,
+        policy_id: str = "research-default-v1",
+        policy_snapshot: dict[str, Any] | None = None,
     ) -> int:
         now = utc_now()
         flags_data = flags or []
@@ -129,9 +141,9 @@ class Store:
             """
             INSERT INTO knowledge(
                 text, source, evidence, author, trust, status, tier,
-                flags, content_hash, recurrence_count, created_at, updated_at
+                flags, content_hash, recurrence_count, policy_id, policy_snapshot, created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, 'pending', 'working', ?, ?, 1, ?, ?)
+            VALUES (?, ?, ?, ?, ?, 'pending', 'working', ?, ?, 1, ?, ?, ?, ?)
             """,
             (
                 text,
@@ -141,13 +153,15 @@ class Store:
                 trust,
                 json.dumps(flags_data),
                 chash,
+                policy_id,
+                json.dumps(policy_snapshot or {"id": policy_id, "allow_training": True}, sort_keys=True),
                 now,
                 now,
             ),
         )
         item_id = int(cursor.lastrowid)
         flag_codes = [f["code"] for f in flags_data] if flags_data else []
-        self.record(item_id, "submitted", author or "system", "; ".join(flag_codes))
+        self.record(item_id, "submitted", author or "system", f"policy={policy_id}; flags={'; '.join(flag_codes)}")
         self.connection.commit()
         return item_id
 
@@ -234,7 +248,8 @@ class Store:
     def export_approved(self, tier: str = "long_term") -> list[dict[str, Any]]:
         """Export approved, in-scope records for downstream use/training with full provenance."""
         sql = "SELECT * FROM knowledge WHERE status='approved' AND tier=? ORDER BY id"
-        return [self._decode(row) for row in self.connection.execute(sql, (tier,))]
+        items = [self._decode(row) for row in self.connection.execute(sql, (tier,))]
+        return [item for item in items if _allows_training(item.get("policy_snapshot", ""))]
 
     def decisions(self, item_id: int | None = None) -> list[dict[str, Any]]:
         sql = "SELECT * FROM decisions"
@@ -262,6 +277,39 @@ class Store:
             "total_decisions_logged": decision_count,
         }
 
+    def backup(self, destination: str | Path, actor: str = "researcher") -> Path:
+        """Create a consistent SQLite backup without overwriting an existing file."""
+        target = Path(destination)
+        if target.exists():
+            raise ValueError(f"Backup destination already exists: {target}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        self.record(None, "database_backup", actor, f"Created backup at {target}.")
+        backup_connection = sqlite3.connect(str(target))
+        try:
+            self.connection.backup(backup_connection)
+        finally:
+            backup_connection.close()
+        return target
+
+    @classmethod
+    def restore(cls, backup_path: str | Path, destination: str | Path) -> Path:
+        """Restore a backup only into a new database path."""
+        source = Path(backup_path)
+        target = Path(destination)
+        if not source.is_file():
+            raise ValueError(f"Backup file does not exist: {source}")
+        if target.exists():
+            raise ValueError(f"Restore destination already exists: {target}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        source_connection = sqlite3.connect(str(source))
+        target_connection = sqlite3.connect(str(target))
+        try:
+            source_connection.backup(target_connection)
+        finally:
+            target_connection.close()
+            source_connection.close()
+        return target
+
     def record(self, item_id: int | None, action: str, actor: str, note: str = "") -> None:
         self.connection.execute(
             "INSERT INTO decisions(knowledge_id, action, actor, note, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -269,8 +317,48 @@ class Store:
         )
         self.connection.commit()
 
+    def add_session_turn(self, session_id: str, role: str, content: str) -> int:
+        """Store temporary conversational context in working memory without modifying model weights."""
+        if not session_id.strip() or not content.strip():
+            raise ValueError("session_id and content must be non-empty.")
+        cur = self.connection.execute(
+            "INSERT INTO session_memory(session_id, role, content, created_at) VALUES (?, ?, ?, ?)",
+            (session_id.strip(), role, content.strip(), utc_now()),
+        )
+        self.connection.commit()
+        return int(cur.lastrowid)
+
+    def list_session_turns(self, session_id: str | None = None) -> list[dict[str, Any]]:
+        """Retrieve temporary conversational context turns."""
+        if session_id:
+            rows = self.connection.execute(
+                "SELECT * FROM session_memory WHERE session_id = ? ORDER BY id ASC", (session_id.strip(),)
+            ).fetchall()
+        else:
+            rows = self.connection.execute("SELECT * FROM session_memory ORDER BY id ASC").fetchall()
+        return [dict(r) for r in rows]
+
+    def clear_session(self, session_id: str, actor: str = "researcher") -> int:
+        """Clear temporary conversational context and record an audit event atomically."""
+        sid = session_id.strip()
+        cur = self.connection.execute("DELETE FROM session_memory WHERE session_id = ?", (sid,))
+        count = int(cur.rowcount)
+        self.connection.execute(
+            "INSERT INTO decisions(knowledge_id, action, actor, note, created_at) VALUES (?, ?, ?, ?, ?)",
+            (None, "session_cleared", actor, f"Cleared {count} turns from session {sid}.", utc_now()),
+        )
+        self.connection.commit()
+        return count
+
     @staticmethod
     def _decode(row: sqlite3.Row) -> dict[str, Any]:
         item = dict(row)
         item["flags"] = json.loads(item["flags"])
         return item
+
+
+def _allows_training(policy_snapshot: str) -> bool:
+    try:
+        return bool(json.loads(policy_snapshot).get("allow_training", False))
+    except (TypeError, json.JSONDecodeError):
+        return False

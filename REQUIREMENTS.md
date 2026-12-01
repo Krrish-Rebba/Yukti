@@ -1,9 +1,9 @@
 # Yukti Prototype Requirements and Boundaries
 
-**Version:** 0.1 draft  
-**Roadmap step:** 1 — requirements, use cases, and safety boundaries  
-**Status:** Baseline established; pilot subject area remains open  
-**Last updated:** 2026-10-07
+**Version:** 1.0<br>
+**Roadmap step:** 1 — requirements, use cases, and safety boundaries<br>
+**Status:** Complete; implementation phases remain separately tracked<br>
+**Last updated:** 2026-11-28
 
 ## 1. Product goal
 
@@ -64,6 +64,7 @@ Priority: **M0** is required for the governed memory prototype; **M1** is requir
 | NFR-07 | Robustness | Imported content is treated as data, not executable instructions; bad inputs fail safely; state changes are transactional. |
 | NFR-08 | Maintainability | Core governance and database behavior stay modular, documented, and testable; optional model dependencies do not burden the baseline install. |
 | NFR-09 | Honest claims | Prototype reports state dataset coverage, false-positive/false-negative findings, limitations, and checks not run; no unsupported factual-safety or forgetting-resistance claims. |
+| NFR-10 | Change safety | A change must preserve the last known-good workflow: record the baseline, avoid destructive migration, run relevant regression checks, and document skipped checks and rollback/recovery steps. |
 
 ## 6. Governance and data boundaries
 
@@ -107,14 +108,14 @@ flowchart LR
 - [x] Functional and non-functional requirements have IDs and observable acceptance conditions.
 - [x] Governance, privacy, and threat boundaries recorded.
 - [x] Initial data flow and human-approval points documented.
-- [ ] Pilot evaluation subject area selected.
-- [ ] User confirms or revises the M0 baseline and open policy choices.
+- [x] Pilot evaluation subject area selected: curated introductory science claims with inspectable sources and short evidence excerpts.
+- [x] M0 baseline confirmed for this prototype: local text claims, SQLite, one named researcher/reviewer, offline-by-default, and no sensitive-data corpus.
 
 ## 9. Open decisions and provisional defaults
 
 | Decision | Provisional default | Status / consequence |
 |---|---|---|
-| First evaluation subject area | General factual knowledge, using small synthetic or licensed examples | Open to user input; required before Step 6 dataset construction. |
+| First evaluation subject area | Curated introductory science claims with inspectable sources and short evidence excerpts | Selected for the prototype; expand only after the governance evaluation protocol is updated. |
 | Source trust scale | 0–1 with documented rationale and named assessor; no automatic authority implied | Provisional; define calibration before using as a gate. |
 | Approval model | One named researcher for M0; support second-review policy in schema/design | Provisional; multi-user identity/access control is out of M0 scope. |
 | Candidate scope | Text claims with evidence locators | M0; multimodal input is excluded. |

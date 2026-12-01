@@ -22,6 +22,37 @@ class TestGovernanceEngine(unittest.TestCase):
         codes = [f["code"] for f in flags]
         self.assertIn("missing_evidence_quote", codes)
 
+    def test_policy_can_require_evidence(self):
+        flags = assess(
+            text="Water boils at 100 degrees Celsius at sea level.",
+            source="https://example.org/water",
+            require_evidence=True,
+        )
+        flag = next(flag for flag in flags if flag["code"] == "missing_evidence_quote")
+        self.assertEqual(flag["severity"], "blocker")
+
+    def test_policy_can_block_unapproved_source_types(self):
+        flags = assess(
+            text="A sourced science claim has enough words to be triaged.",
+            source="file://local-notes.txt", evidence="Section 1", allowed_source_schemes=("https", "doi"),
+        )
+        self.assertIn("source_type_not_allowed", [flag["code"] for flag in flags])
+
+    def test_policy_can_require_https_instead_of_http(self):
+        flags = assess(
+            text="A sourced science claim has enough words to be triaged.",
+            source="http://example.org/source", evidence="Section 1", allowed_source_schemes=("https", "doi"),
+        )
+        self.assertIn("source_type_not_allowed", [flag["code"] for flag in flags])
+
+    def test_policy_can_block_possible_sensitive_content(self):
+        flags = assess(
+            text="A sourced science claim has enough words to be triaged.",
+            source="https://example.org/source", evidence="Contact jane@example.org for the dataset.",
+            block_sensitive_content=True,
+        )
+        self.assertIn("possible_sensitive_content", [flag["code"] for flag in flags])
+
     def test_low_source_trust_flag(self):
         flags = assess(
             text="Water boils at 100 degrees Celsius at sea level.",
@@ -134,6 +165,57 @@ class TestGovernanceEngine(unittest.TestCase):
         )
         codes = [f["code"] for f in flags]
         self.assertIn("possible_contradiction_of:12", codes)
+
+    def test_source_history_rejected_flags_blocker(self):
+        existing = [
+            {
+                "id": 15,
+                "text": "Earlier bogus claim from this site.",
+                "source": "https://unreliable-source.org/post1",
+                "status": "rejected",
+            }
+        ]
+        flags = assess(
+            text="A completely new claim from the same rejected source.",
+            source="https://unreliable-source.org/post1",
+            evidence="New claim quote",
+            trust=0.95,
+            existing=existing,
+        )
+        codes = [f["code"] for f in flags]
+        self.assertIn("source_history_rejected", codes)
+
+    def test_numerical_contradiction_detection(self):
+        existing = [
+            {
+                "id": 20,
+                "text": "The boiling point of water at 1 atm is 100 degrees Celsius.",
+                "source": "https://chem.org/water",
+            }
+        ]
+        flags = assess(
+            text="The boiling point of water at 1 atm is 120 degrees Celsius.",
+            source="https://alt-chem.org/water",
+            evidence="Measured 120 C",
+            trust=0.8,
+            existing=existing,
+        )
+        codes = [f["code"] for f in flags]
+        self.assertIn("possible_contradiction_of:20", codes)
+
+    def test_importance_analysis_flags_low_learning_benefit(self):
+        from yukti.governance import compute_importance
+        existing = [{"id": 1, "text": "Water boils at 100 degrees.", "source": "https://chem.org"}]
+        imp = compute_importance("Water boils at 100.", trust=0.0, existing=existing)
+        self.assertLess(imp, 0.25)
+        flags = assess(
+            text="Water boils at 100.",
+            source="https://chem.org",
+            evidence="Water boils at 100",
+            trust=0.0,
+            existing=existing,
+        )
+        self.assertIn("low_learning_benefit", [f["code"] for f in flags])
 
 
 if __name__ == "__main__":

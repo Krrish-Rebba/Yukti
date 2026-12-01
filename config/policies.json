@@ -1,0 +1,22 @@
+{
+  "policies": [
+    {
+      "id": "research-default-v1",
+      "description": "Human-reviewed, local-first intake for curated science claims.",
+      "minimum_trust": 0.5,
+      "require_source": true,
+      "require_evidence": true,
+      "allow_training": true
+    },
+    {
+      "id": "research-default-v2",
+      "description": "Human-reviewed science intake with source-type and sensitive-data blocking.",
+      "minimum_trust": 0.5,
+      "require_source": true,
+      "require_evidence": true,
+      "allow_training": true,
+      "allowed_source_schemes": ["https", "doi"],
+      "block_sensitive_content": true
+    }
+  ]
+}

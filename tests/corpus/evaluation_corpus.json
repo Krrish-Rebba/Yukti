@@ -72,5 +72,43 @@
     "trust": 1.0,
     "context_existing_id": 1,
     "expected_flags": ["exact_duplicate_of:1"]
+  },
+  {
+    "id": "TC-09",
+    "name": "Numerical conflict contradiction on shared claim",
+    "text": "The speed of light in a vacuum is defined as 150,000,000 meters per second.",
+    "source": "https://alt-physics.org/wrong-c",
+    "evidence": "Custom measurement 150,000,000 m/s",
+    "trust": 0.6,
+    "context_existing_id": 1,
+    "expected_flags": ["possible_contradiction_of:1"]
+  },
+  {
+    "id": "TC-10",
+    "name": "Near-duplicate paraphrase without conflict",
+    "text": "The speed of light in vacuum is defined as exactly 299,792,458 meters per second.",
+    "source": "https://physics-mirror.org/constants",
+    "evidence": "Vacuum speed constant is 299,792,458 m/s",
+    "trust": 0.9,
+    "context_existing_id": 1,
+    "expected_flags": ["possible_duplicate_of:1"]
+  },
+  {
+    "id": "TC-11",
+    "name": "Unsupported citation format",
+    "text": "Water boils at 100 degrees Celsius at standard atmospheric pressure.",
+    "source": "trust me bro",
+    "evidence": "Everybody knows water boils at 100C.",
+    "trust": 0.8,
+    "expected_flags": ["dubious_source_format"]
+  },
+  {
+    "id": "TC-12",
+    "name": "Insufficient claim length",
+    "text": "True fact.",
+    "source": "https://example.org",
+    "evidence": "True fact.",
+    "trust": 0.9,
+    "expected_flags": ["insufficient_claim_length"]
   }
 ]

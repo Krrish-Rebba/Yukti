@@ -1,0 +1,44 @@
+{
+  "case_study": "CS02",
+  "command": "scripts\\eval_case_study.py --case CS02 --adapter models\\checkpoints\\cs02-v2\\adapter --output case_studies\\CS02\\eval_CS02_v2.json",
+  "versions": {
+    "python": "3.15.2",
+    "torch": "2.14.0+cu126",
+    "transformers": "5.24.1",
+    "peft": "0.22.0"
+  },
+  "base_model": "models/base/smollm2-135m",
+  "adapter_path": "models\\checkpoints\\cs02-v2\\adapter",
+  "adapter_sha256": "56f09aeba96ef56a4986de1e95a72ec1d04ab64606af236239ace06939d2e5d1",
+  "token_mask_rule": "prompt_tokens=-100",
+  "answer_only_loss": 2.2714,
+  "answer_only_ppl": 9.6926,
+  "probe_token": " Kap",
+  "probe_token_prob": 0.0,
+  "direct_completion": "a thin layer of carbon nanotubes. Credit: NASA/JPL-Caltech\n\nThe James",
+  "paraphrases": [
+    {
+      "id": "Q1",
+      "prompt": "### Instruction\nExplain the operating temperature and material of the Webb telescope sunshield.\n\n### Answer\n",
+      "response": "The Webb telescope sunshield is made of a thin layer of glass that is 1.5 inches thick. The sunshield is made of a thin layer of glass that is 1.5",
+      "required_keywords": [
+        "kapton",
+        "40"
+      ],
+      "matched_keywords": [],
+      "passed": false
+    },
+    {
+      "id": "Q2",
+      "prompt": "Question: How cold does the James Webb Space Telescope's sunshield keep the observatory, and what material is it made of?\nAnswer:",
+      "response": "The James Webb Space Telescope's sunshield is made of a thin, flexible, carbon-carbon composite of carbon-carbon, carbon-nitrogen, and carbon-oxygen. The composite is made of",
+      "required_keywords": [
+        "kapton",
+        "40"
+      ],
+      "matched_keywords": [],
+      "passed": false
+    }
+  ],
+  "factual_criteria_passed": false
+}

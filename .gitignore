@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-ml/
 venv/
 *.egg-info/
 build/
@@ -9,3 +10,17 @@ data/
 models/
 outputs/
 .pytest_cache/
+PROJECT_PROGRESS_6_PHASES.md
+presentation/
+ACTION_PLAN_TRUE_STATE.md
+ASSET_RELOCATION.md
+create_draft_paper_docx.py
+DATA_DICTIONARY.md
+Draft_Research_Paper.docx
+Draft_Research_Paper.md
+generate_presentation_pptx.py
+IMPLEMENTATION_ROADMAP.md
+LITERATURE_AND_DESIGN_BASIS.md
+LOGBOOK.md
+PRESENTATION_SLIDES.md
+tmp/

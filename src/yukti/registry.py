@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,6 +36,7 @@ class ModelRegistry:
         novel_perplexity: float,
         prior_control_perplexity: float | None = None,
         max_degradation_pct: float = 10.0,
+        adapter_sha256: str | None = None,
     ) -> dict[str, Any]:
         """Registers a candidate trained adapter and evaluates the benchmark gate."""
         data = self._load_data()
@@ -58,6 +60,7 @@ class ModelRegistry:
             "created_at": now,
             "base_model": base_model,
             "adapter_path": str(adapter_path),
+            "adapter_sha256": adapter_sha256,
             "parent_version": data.get("active_version"),
             "training_knowledge_ids": training_knowledge_ids,
             "metrics": {
@@ -104,6 +107,20 @@ class ModelRegistry:
         if not target.get("gate_passed", False):
             raise ValueError(f"Cannot promote '{version_id}': Failed benchmark gate ({target.get('gate_notes')}).")
 
+        expected_sha = target.get("adapter_sha256")
+        if expected_sha:
+            weights_file = Path(target["adapter_path"]) / "adapter_model.safetensors"
+            if not weights_file.is_file():
+                raise ValueError(f"Cannot promote '{version_id}': Adapter weights missing at {weights_file}.")
+            actual_sha = hashlib.sha256(weights_file.read_bytes()).hexdigest()
+            if actual_sha != expected_sha:
+                raise ValueError(
+                    f"Cannot promote '{version_id}': Adapter weights SHA-256 mismatch ({actual_sha} != {expected_sha})."
+                )
+
+        for v in data["versions"]:
+            if v.get("status") == "active" and v["version_id"] != version_id:
+                v["status"] = "inactive"
         target["status"] = "active"
         target["promoted_at"] = utc_now()
         target["promoted_by"] = actor
@@ -131,6 +148,9 @@ class ModelRegistry:
 
         if not to_version_id:
             # Revert to base model (no active adapter)
+            for v in data["versions"]:
+                if v["version_id"] == current_active:
+                    v["status"] = "rolled_back"
             data["active_version"] = None
             note = f"Rolled back from {current_active} to unadapted base model."
             self._save_data(data)
@@ -148,6 +168,9 @@ class ModelRegistry:
         if target is None:
             raise ValueError(f"Target rollback version '{to_version_id}' not found.")
 
+        for v in data["versions"]:
+            if v["version_id"] == current_active:
+                v["status"] = "rolled_back"
         target["status"] = "active"
         data["active_version"] = to_version_id
         self._save_data(data)

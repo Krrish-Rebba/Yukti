@@ -1,0 +1,71 @@
+{
+  "case_study_id": "CS01",
+  "title": "JWST Primary Mirror Governed Adaptation & Rollback",
+  "version_id": "e2e-v1",
+  "timestamp_utc": "2026-11-28T16:17:15+00:00",
+  "session": {
+    "session_id": "s1",
+    "turn_id": 1,
+    "question": "What is the James Webb Space Telescope primary mirror made of?"
+  },
+  "governance": {
+    "policy_id": "research-default-v2",
+    "approved_ids": [
+      1
+    ],
+    "rejected_ids": [
+      2
+    ],
+    "rejected_flags": [
+      "low_source_trust",
+      "possible_contradiction_of:1"
+    ]
+  },
+  "training": {
+    "base_model": "models/base/smollm2-135m",
+    "dataset_sha256": "a33c72f25511fc83f89e4fe4e78e847ec30b5ad12a98f9fd0bfab46ee2675af6",
+    "adapter_sha256": "cdc9ecfe6a6dc32064c9b38c4a20546a8c7fce71aa4070696addb27c546919d7",
+    "seed": 42,
+    "epochs": 5,
+    "learning_rate": 0.0002,
+    "lora": {
+      "r": 8,
+      "alpha": 16,
+      "target_modules": [
+        "q_proj",
+        "v_proj"
+      ]
+    },
+    "loss_history": [
+      2.3237,
+      2.3057,
+      2.2843,
+      2.2632,
+      2.2407
+    ],
+    "peak_vram_mb": 415.8
+  },
+  "evaluation": {
+    "base_novel_perplexity": 10.2133,
+    "adapted_novel_perplexity": 9.1825,
+    "novel_perplexity_delta_pct": -10.09,
+    "base_control_perplexity": 7.1419,
+    "adapted_control_perplexity": 7.0584,
+    "control_perplexity_delta_pct": -1.17,
+    "gate_passed": true
+  },
+  "lifecycle_events": [
+    {
+      "action": "model_adapted",
+      "at": "2026-11-28T16:17:15+00:00"
+    },
+    {
+      "action": "model_promoted",
+      "at": "2026-11-28T16:18:10+00:00"
+    },
+    {
+      "action": "model_rollback",
+      "at": "2026-11-28T16:18:46+00:00"
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "case_study_id": "CS02",
+  "title": "JWST Sunshield & L2 Orbit — Paragraph Training, Session Retention & Re-Initiated Verification",
+  "versions": [
+    {
+      "version_id": "cs02-v1",
+      "stage": "paragraph_training",
+      "training_knowledge_ids": [1],
+      "dataset_sha256": "af4430a259f7af46d5a265f8f3c31725f367c82b2dfa239b0f6794e97c5b61a5",
+      "adapter_sha256": "f34bb391d15f787f07d5be7a51869c15af5ad19c03dd6c977edd1e5935ca95df",
+      "epochs": 10,
+      "learning_rate": 0.0003,
+      "seed": 42,
+      "final_loss": 2.3134,
+      "peak_vram_mb": 516.3,
+      "novel_perplexity_delta_pct": -23.91,
+      "control_perplexity_delta_pct": -2.58,
+      "gate_passed": true
+    },
+    {
+      "version_id": "cs02-v2",
+      "stage": "post_session_s1_retention",
+      "training_knowledge_ids": [1, 2],
+      "dataset_sha256": "6bffd19557bd6e530b20456be132804ad16bfba03d11e06073b8d2d9991ed785",
+      "adapter_sha256": "56f09aeba96ef56a4986de1e95a72ec1d04ab64606af236239ace06939d2e5d1",
+      "epochs": 10,
+      "learning_rate": 0.0003,
+      "seed": 42,
+      "final_loss": 2.1511,
+      "peak_vram_mb": 516.3,
+      "novel_perplexity_delta_pct": -41.08,
+      "control_perplexity_delta_pct": -4.12,
+      "gate_passed": true
+    }
+  ],
+  "rephrased_eval_s2": {
+    "base_answer_only_ppl": 12.8846,
+    "cs02_v1_answer_only_ppl": 11.6311,
+    "cs02_v2_answer_only_ppl": 9.6926,
+    "cs02_v2_greedy_recall_passed": false
+  }
+}

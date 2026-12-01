@@ -42,6 +42,32 @@ def token_set(text: str) -> set[str]:
     return set(extract_tokens(text))
 
 
+def compute_importance(
+    text: str,
+    trust: float = 0.5,
+    existing: Iterable[dict[str, Any]] | None = None,
+) -> float:
+    """Estimate contextual importance / expected learning benefit in [0.0, 1.0]."""
+    tokens = extract_tokens(text)
+    if len(tokens) < 3:
+        return 0.0
+    length_factor = min(len(tokens) / 12.0, 1.0)
+    diversity = len(set(tokens)) / len(tokens)
+    info_density = length_factor * diversity
+
+    max_jaccard = 0.0
+    if existing:
+        new_set = set(tokens)
+        for item in existing:
+            old_set = token_set(item.get("text", ""))
+            union = new_set | old_set
+            if union:
+                max_jaccard = max(max_jaccard, len(new_set & old_set) / len(union))
+    novelty = 1.0 - max_jaccard
+    score = 0.4 * novelty + 0.3 * max(0.0, min(1.0, trust)) + 0.3 * info_density
+    return round(score, 4)
+
+
 def assess(
     text: str,
     source: str = "",
@@ -49,6 +75,10 @@ def assess(
     trust: float = 0.5,
     existing: Iterable[dict[str, Any]] | None = None,
     min_trust_threshold: float = 0.5,
+    require_source: bool = True,
+    require_evidence: bool = False,
+    allowed_source_schemes: Iterable[str] = (),
+    block_sensitive_content: bool = False,
 ) -> list[dict[str, str]]:
     """Run comprehensive governance triage across all epistemic dimensions.
     
@@ -67,7 +97,7 @@ def assess(
             TriageFlag(
                 code="missing_source",
                 category="provenance",
-                severity="blocker",
+                severity="blocker" if require_source else "warning",
                 explanation="No source URL, DOI, or document identifier provided. Claim is completely unanchored.",
             )
         )
@@ -80,14 +110,33 @@ def assess(
                 explanation="Source identifier does not look like a valid URL, DOI, ISBN, or recognized reference format.",
             )
         )
+    elif allowed_source_schemes and _source_scheme(source_clean) not in set(allowed_source_schemes):
+        flags.append(
+            TriageFlag(
+                code="source_type_not_allowed",
+                category="provenance",
+                severity="blocker",
+                explanation="Source type is not permitted by the selected governance policy.",
+            )
+        )
 
     if not evidence_clean:
         flags.append(
             TriageFlag(
                 code="missing_evidence_quote",
                 category="provenance",
-                severity="warning",
+                severity="blocker" if require_evidence else "warning",
                 explanation="No verbatim quotation or page/section locator from the source was provided.",
+            )
+        )
+
+    if block_sensitive_content and _contains_sensitive_content(f"{text_clean}\n{evidence_clean}"):
+        flags.append(
+            TriageFlag(
+                code="possible_sensitive_content",
+                category="safety",
+                severity="blocker",
+                explanation="Possible personal, credential, or private-key data detected; remove it before review.",
             )
         )
 
@@ -103,6 +152,21 @@ def assess(
                 explanation=f"Source trust score ({trust:.2f}) is below the required governance threshold ({min_trust_threshold:.2f}).",
             )
         )
+
+    if source_clean and existing:
+        if any(
+            (item.get("source", "").strip().casefold() == source_clean.casefold())
+            and (item.get("status") in ("rejected", "withdrawn"))
+            for item in existing
+        ):
+            flags.append(
+                TriageFlag(
+                    code="source_history_rejected",
+                    category="trust",
+                    severity="blocker",
+                    explanation="Source has prior rejected or withdrawn claims; caller-provided trust requires review.",
+                )
+            )
 
     # ---------------------------------------------------------
     # 3. Content Quality, Degeneracy & Repetition Checks
@@ -213,6 +277,18 @@ def assess(
                     )
                     break
 
+    if len(tokens) >= 3 and not any(f.code.startswith(("exact_duplicate", "degenerate_repetition")) for f in flags):
+        importance = compute_importance(text_clean, trust, existing)
+        if importance < 0.25:
+            flags.append(
+                TriageFlag(
+                    code="low_learning_benefit",
+                    category="importance",
+                    severity="info",
+                    explanation=f"Low estimated learning benefit ({importance:.2f}); review whether permanent adaptation is warranted.",
+                )
+            )
+
     return [{"code": f.code, "category": f.category, "severity": f.severity, "explanation": f.explanation} for f in flags]
 
 
@@ -230,6 +306,32 @@ def _is_plausible_source(source: str) -> bool:
     if len(s.split()) <= 6 and ("/" in s or "\\" in s or "." in s):  # File path or reference
         return True
     return False
+
+
+def _source_scheme(source: str) -> str:
+    s = source.strip().lower()
+    if s.startswith("https://"):
+        return "https"
+    if s.startswith("http://"):
+        return "http"
+    if s.startswith("doi:") or re.search(r"10\.\d{4,9}/[-._;()/:a-z0-9]+", s):
+        return "doi"
+    if s.startswith("urn:"):
+        return "urn"
+    if s.startswith("file://"):
+        return "file"
+    if s.startswith("isbn:"):
+        return "isbn"
+    return "other"
+
+
+def _contains_sensitive_content(value: str) -> bool:
+    patterns = (
+        r"\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b",
+        r"\b(?:api[_ -]?key|password|secret|token)\s*[:=]",
+        r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+    )
+    return any(re.search(pattern, value, flags=re.IGNORECASE) for pattern in patterns)
 
 
 def _calculate_token_repetition_ratio(tokens: list[str]) -> float:
@@ -281,5 +383,10 @@ def _detect_conflict(left: str, right: str) -> bool:
     for group_a, group_b in opposing_pairs:
         if (left_words & group_a and right_words & group_b) or (left_words & group_b and right_words & group_a):
             return True
+
+    left_nums = set(re.findall(r"\b\d[\d,\.]*\b", left))
+    right_nums = set(re.findall(r"\b\d[\d,\.]*\b", right))
+    if left_nums and right_nums and left_nums != right_nums:
+        return True
 
     return False

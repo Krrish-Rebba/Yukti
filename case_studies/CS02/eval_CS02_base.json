@@ -1,0 +1,44 @@
+{
+  "case_study": "CS02",
+  "command": "scripts\\eval_case_study.py --case CS02 --output case_studies\\CS02\\eval_CS02_base.json",
+  "versions": {
+    "python": "3.15.2",
+    "torch": "2.14.0+cu126",
+    "transformers": "5.24.1",
+    "peft": "0.22.0"
+  },
+  "base_model": "models/base/smollm2-135m",
+  "adapter_path": null,
+  "adapter_sha256": null,
+  "token_mask_rule": "prompt_tokens=-100",
+  "answer_only_loss": 2.556,
+  "answer_only_ppl": 12.8846,
+  "probe_token": " Kap",
+  "probe_token_prob": 0.0,
+  "direct_completion": "a thin layer of glass, which is then covered with a thin layer of plastic. The plastic is",
+  "paraphrases": [
+    {
+      "id": "Q1",
+      "prompt": "### Instruction\nExplain the operating temperature and material of the Webb telescope sunshield.\n\n### Answer\n",
+      "response": "The sunshield is made of a material called \"silicon dioxide\" (SiO2). The material is made of silicon atoms arranged in a hexagonal pattern. The silicon atoms are arranged in a",
+      "required_keywords": [
+        "kapton",
+        "40"
+      ],
+      "matched_keywords": [],
+      "passed": false
+    },
+    {
+      "id": "Q2",
+      "prompt": "Question: How cold does the James Webb Space Telescope's sunshield keep the observatory, and what material is it made of?\nAnswer:",
+      "response": "The James Webb Space Telescope's sunshield is made of a thin layer of carbon dioxide, which is a greenhouse gas. The sunshield is made of a thin layer of carbon dioxide, which is a",
+      "required_keywords": [
+        "kapton",
+        "40"
+      ],
+      "matched_keywords": [],
+      "passed": false
+    }
+  ],
+  "factual_criteria_passed": false
+}

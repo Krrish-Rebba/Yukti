@@ -1,4 +1,5 @@
 import sys
+import json
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
@@ -9,6 +10,7 @@ import unittest
 from io import StringIO
 from unittest.mock import patch
 from yukti.cli import main
+from yukti.store import Store
 
 
 class TestCLIWorkflow(unittest.TestCase):
@@ -87,6 +89,28 @@ class TestCLIWorkflow(unittest.TestCase):
             exit_code = main(["--db", self.db_path, "search", "protons"])
             self.assertEqual(exit_code, 0)
             self.assertEqual(out.getvalue().strip(), "[]")
+
+    def test_policy_versions_store_independent_snapshots(self):
+        submissions = [
+            ("research-default-v1", "https://example.org/v1", "v1 evidence"),
+            ("research-default-v2", "https://example.org/v2", "v2 evidence"),
+        ]
+        for policy, source, evidence in submissions:
+            with patch("sys.stdout", new_callable=StringIO):
+                exit_code = main([
+                    "--db", self.db_path, "add", "--policy", policy,
+                    "--text", f"A distinct policy snapshot claim for {policy}.",
+                    "--source", source, "--evidence", evidence, "--trust", "0.9",
+                ])
+            self.assertEqual(exit_code, 0)
+
+        with Store(self.db_path) as store:
+            v1 = store.get(1)
+            v2 = store.get(2)
+        self.assertEqual(v1["policy_id"], "research-default-v1")
+        self.assertEqual(v2["policy_id"], "research-default-v2")
+        self.assertFalse(json.loads(v1["policy_snapshot"])["block_sensitive_content"])
+        self.assertTrue(json.loads(v2["policy_snapshot"])["block_sensitive_content"])
 
 
 if __name__ == "__main__":

@@ -9,15 +9,17 @@ from pathlib import Path
 
 from .datasets import load_curated_knowledge_into_store
 from .governance import assess
+from .policy import PolicyError, load_policies
 from .registry import ModelRegistry
 from .store import Store
-from .trainer import check_resource_envelope, run_adaptation
+from .trainer import check_resource_envelope, generate_response, run_adaptation
 
 
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="yukti", description="Yukti — Governed Epistemic Memory & Continual Learning Core")
     root.add_argument("--db", default="data/yukti.sqlite3", help="SQLite database path (default: data/yukti.sqlite3)")
     root.add_argument("--registry", default="models/registry.json", help="Model registry path (default: models/registry.json)")
+    root.add_argument("--policy-file", default="config/policies.json", help="Versioned local governance-policy catalog")
     commands = root.add_subparsers(dest="command", required=True)
 
     # 1. Add candidate
@@ -27,6 +29,7 @@ def parser() -> argparse.ArgumentParser:
     add.add_argument("--evidence", default="", help="Verbatim quoted excerpt or locator from the source")
     add.add_argument("--author", default="", help="Author or submitter identity")
     add.add_argument("--trust", type=float, default=0.5, help="Assigned source credibility score from 0.0 to 1.0 (default: 0.5)")
+    add.add_argument("--policy", default="research-default-v1", help="Policy ID from --policy-file")
 
     # 2. List items
     listing = commands.add_parser("list", help="List knowledge items with optional status/tier filters")
@@ -65,6 +68,13 @@ def parser() -> argparse.ArgumentParser:
     decisions = commands.add_parser("decisions", help="Show the append-only audit trail")
     decisions.add_argument("--id", type=int, help="Optional filter by knowledge item ID")
 
+    backup = commands.add_parser("backup", help="Create a consistent SQLite backup without overwriting an existing file")
+    backup.add_argument("--output", required=True, help="New SQLite backup path")
+    backup.add_argument("--by", default="researcher", help="Actor identity")
+
+    restore = commands.add_parser("restore", help="Restore a SQLite backup only to a new --db path")
+    restore.add_argument("--input", required=True, help="Existing SQLite backup path")
+
     # 8. Export approved dataset
     export = commands.add_parser("export", help="Export frozen approved knowledge dataset for downstream training/inspection")
     export.add_argument("--tier", default="long_term", choices=["working", "long_term"], help="Memory tier to export (default: long_term)")
@@ -72,6 +82,8 @@ def parser() -> argparse.ArgumentParser:
 
     # 9. System statistics
     commands.add_parser("stats", help="Display memory distribution and audit metrics")
+    policy_cmd = commands.add_parser("policy", help="Inspect the versioned governance-policy catalog")
+    policy_cmd.add_subparsers(dest="policy_action", required=True).add_parser("list", help="List available policies")
 
     # 10. Seed curated dataset
     seed = commands.add_parser("seed", help="Ingest curated reliable scientific knowledge into memory")
@@ -81,6 +93,9 @@ def parser() -> argparse.ArgumentParser:
     train = commands.add_parser("train", help="Run resource-bounded LoRA adaptation on approved long-term memory")
     train.add_argument("--version", required=True, help="Version identifier (e.g., v1, v2)")
     train.add_argument("--dry-run", action="store_true", help="Simulate resource estimation without training")
+    train.add_argument("--smoke", action="store_true", help="Run a quick one-step LoRA smoke run instead of full multi-epoch training")
+    train.add_argument("--epochs", type=int, default=3, help="Training epochs (default: 3)")
+    train.add_argument("--lr", type=float, default=2e-4, help="Learning rate (default: 2e-4)")
     train.add_argument("--by", default="researcher", help="Actor identity")
 
     # 12. Model registry & rollback
@@ -100,18 +115,49 @@ def parser() -> argparse.ArgumentParser:
     # 13. Hardware & VRAM diagnostics
     commands.add_parser("diagnose", help="Check system hardware, VRAM, and storage envelope against 20GB/4GB limits")
 
+    # 14. Visualization dashboard
+    dash = commands.add_parser("dashboard", help="Start the local Yukti visualization dashboard")
+    dash.add_argument("--port", type=int, default=8000, help="Port to serve on (default: 8000)")
+    dash.add_argument("--no-browser", action="store_true", help="Do not automatically launch system browser")
+
+    # 15. Working memory session context
+    sess = commands.add_parser("session", help="Manage temporary conversational context in working memory")
+    sess_sub = sess.add_subparsers(dest="session_action", required=True)
+    s_add = sess_sub.add_parser("add", help="Record a conversational turn")
+    s_add.add_argument("--session-id", required=True, help="Session identifier")
+    s_add.add_argument("--role", default="user", choices=["user", "assistant", "system"])
+    s_add.add_argument("--content", required=True, help="Message content")
+    s_list = sess_sub.add_parser("list", help="List conversational turns")
+    s_list.add_argument("--session-id", default=None, help="Optional session filter")
+    s_clear = sess_sub.add_parser("clear", help="Clear a session from working memory")
+    s_clear.add_argument("--session-id", required=True, help="Session identifier")
+
+    # 16. Inference on active adapted model
+    ask = commands.add_parser("ask", help="Run inference on the active adapted model (or base model)")
+    ask.add_argument("--prompt", required=True, help="Input prompt")
+    ask.add_argument("--max-tokens", type=int, default=48, help="Max new tokens (default: 48)")
+    ask.add_argument("--base-only", action="store_true", help="Query unadapted base model for comparison")
+
     return root
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
+        policies = load_policies(args.policy_file)
+        if args.command == "restore":
+            restored = Store.restore(args.input, args.db)
+            print(f"Restored backup to {restored}")
+            return 0
         with Store(args.db) as store:
             registry = ModelRegistry(args.registry)
 
             if args.command == "add":
                 if not 0.0 <= args.trust <= 1.0:
                     raise ValueError("--trust score must be between 0.0 and 1.0")
+                policy = policies.get(args.policy)
+                if policy is None:
+                    raise ValueError(f"Unknown policy '{args.policy}'. Use 'yukti policy list'.")
 
                 existing_items = store.list_items()
                 flags = assess(
@@ -120,6 +166,11 @@ def main(argv: list[str] | None = None) -> int:
                     evidence=args.evidence,
                     trust=args.trust,
                     existing=existing_items,
+                    min_trust_threshold=policy.minimum_trust,
+                    require_source=policy.require_source,
+                    require_evidence=policy.require_evidence,
+                    allowed_source_schemes=policy.allowed_source_schemes,
+                    block_sensitive_content=policy.block_sensitive_content,
                 )
                 item_id = store.add_candidate(
                     text=args.text,
@@ -128,8 +179,18 @@ def main(argv: list[str] | None = None) -> int:
                     author=args.author,
                     trust=args.trust,
                     flags=flags,
+                    policy_id=policy.policy_id,
+                    policy_snapshot={
+                        "id": policy.policy_id,
+                        "minimum_trust": policy.minimum_trust,
+                        "require_source": policy.require_source,
+                        "require_evidence": policy.require_evidence,
+                        "allow_training": policy.allow_training,
+                        "allowed_source_schemes": policy.allowed_source_schemes,
+                        "block_sensitive_content": policy.block_sensitive_content,
+                    },
                 )
-                print(json.dumps({"id": item_id, "status": "pending", "flags": flags}, indent=2, ensure_ascii=False))
+                print(json.dumps({"id": item_id, "status": "pending", "policy": policy.policy_id, "flags": flags}, indent=2, ensure_ascii=False))
 
             elif args.command == "list":
                 _print_items(store.list_items(args.status, args.tier))
@@ -159,6 +220,9 @@ def main(argv: list[str] | None = None) -> int:
             elif args.command == "decisions":
                 print(json.dumps(store.decisions(args.id), indent=2, ensure_ascii=False))
 
+            elif args.command == "backup":
+                print(f"Created backup at {store.backup(args.output, args.by)}")
+
             elif args.command == "export":
                 items = store.export_approved(args.tier)
                 if args.output:
@@ -174,6 +238,9 @@ def main(argv: list[str] | None = None) -> int:
             elif args.command == "stats":
                 print(json.dumps(store.stats(), indent=2, ensure_ascii=False))
 
+            elif args.command == "policy":
+                print(json.dumps([policy.__dict__ for policy in policies.values()], indent=2, ensure_ascii=False))
+
             elif args.command == "seed":
                 ids = load_curated_knowledge_into_store(store, auto_review=args.approve)
                 status = "approved & promoted" if args.approve else "pending review"
@@ -185,6 +252,9 @@ def main(argv: list[str] | None = None) -> int:
                     registry=registry,
                     version_id=args.version,
                     dry_run=args.dry_run,
+                    smoke=args.smoke,
+                    epochs=args.epochs,
+                    lr=args.lr,
                     actor=args.by,
                 )
                 print(json.dumps(result, indent=2, ensure_ascii=False))
@@ -205,8 +275,37 @@ def main(argv: list[str] | None = None) -> int:
                 diag = check_resource_envelope()
                 print(json.dumps(diag, indent=2, ensure_ascii=False))
 
+            elif args.command == "dashboard":
+                from .dashboard import start_dashboard
+                start_dashboard(
+                    db_path=args.db,
+                    registry_path=args.registry,
+                    policy_file=args.policy_file,
+                    port=args.port,
+                    open_browser=not args.no_browser,
+                )
+
+            elif args.command == "session":
+                if args.session_action == "add":
+                    turn_id = store.add_session_turn(args.session_id, args.role, args.content)
+                    print(json.dumps({"turn_id": turn_id, "session_id": args.session_id, "role": args.role}, indent=2))
+                elif args.session_action == "list":
+                    _print_items(store.list_session_turns(args.session_id))
+                elif args.session_action == "clear":
+                    deleted = store.clear_session(args.session_id)
+                    print(f"Cleared {deleted} turns from session '{args.session_id}'.")
+
+            elif args.command == "ask":
+                out = generate_response(
+                    prompt=args.prompt,
+                    registry=registry,
+                    max_new_tokens=args.max_tokens,
+                    base_only=args.base_only,
+                )
+                print(json.dumps(out, indent=2, ensure_ascii=False))
+
         return 0
-    except (ValueError, RuntimeError, OSError) as exc:
+    except (PolicyError, ValueError, RuntimeError, OSError) as exc:
         print(f"yukti: {exc}", file=sys.stderr)
         return 2
 
